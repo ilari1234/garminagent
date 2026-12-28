@@ -269,8 +269,9 @@ Releases newer than the 7-day cooldown, taken deliberately. Add a row for every 
 | 2026-10-25 | Trivy image | 0.76.1 | Security release for the eMudhra CA incident (Go 1.27.3, updated CA store). |
 | 2026-10-25 | cosign image | 3.1.4 | Its CA store drops emSign ECC Root CA - G3; 3.1.3 still trusted it (not stated in the release notes; checked in the image). |
 | 2026-11-06 | `python:3.15-slim` base image | digest `e97b88e4…`, built 2026-11-05 (Debian 13.7, apt 3.0.4, Python 3.15.2) | CVE-2026-109518 in apt 3.0.3 (package verification bypass on install; fixed in trixie-security 3.0.4) failed the Trivy gate. The app never runs apt; the fix is taken so the gate stays meaningful. |
-| 2026-11-07 | `zlib1g` (Debian package, runtime stage) | 1:1.3.dfsg+really1.3.1-1+deb13u1 (trixie-security) | CVE-2026-76844 and CVE-2026-85091 (heap overflow in `gz_vacate()`) in 1:1.3.dfsg+really1.3.1-1+b1 failed the Trivy gate. No `python:3.15-slim` digest has the fix yet, so the Dockerfile upgrades the package with apt; remove that once the base image carries it. |
+| 2026-11-07 | `zlib1g` (Debian package, runtime stage) | 1:1.3.dfsg+really1.3.1-1+deb13u1 (trixie-security) | CVE-2026-76844 and CVE-2026-85091 (heap overflow in `gz_vacate()`) in 1:1.3.dfsg+really1.3.1-1+b1 failed the Trivy gate. No `python:3.15-slim` digest had the fix yet, so the Dockerfile upgraded the package with apt until 2026-12-28, when the new base image digest carried it. |
 | 2026-11-17 | uv (CLI, image, `uv_build`) | 0.13.8 (released 2026-11-12) | Owner decision: uv releases about weekly, so a 7-day cooldown keeps it permanently a release behind. 0.13.8 also restricts Unix plaintext credential files to owner-only permissions and updates the managed CPython 3.15 builds (pip 26.3, zlib 1.4, Expat 2.10.0). |
+| 2026-12-28 | `python:3.15-slim` base image | digest `0f67aa50…`, pushed 2026-12-23 (Debian 13.8, Python 3.15.3) | Nine fixable HIGH findings in the previous digest failed the Trivy gate: CVE-2026-136270 (glibc), CVE-2026-107494 and CVE-2026-124709 (OpenSSL), CVE-2026-124851 (zstd). This digest has the fixed packages. |
 
 ### RDS CA bundle
 
