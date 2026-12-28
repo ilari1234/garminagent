@@ -2,7 +2,7 @@
 
 # Base images are pinned by digest (tags can be moved); Dependabot keeps them current.
 # The uv version must equal `required-version` in pyproject.toml, or the build fails.
-FROM ghcr.io/astral-sh/uv:0.13.8@sha256:5cc1805e2426484abca4ad46ea783bab281fdb225fd82d8ce6d66a81254bac85 AS uv
+FROM ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f AS uv
 
 # --- build: resolve the locked environment with uv ---
 FROM python:3.15-slim@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a AS builder
