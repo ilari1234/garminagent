@@ -18,6 +18,8 @@ from sqlalchemy.orm import Session, sessionmaker
 from garminagent import __version__
 from garminagent.analytics import AnalyticsOptions
 from garminagent.analytics import analyze as run_analyze
+from garminagent.analytics.check import check_against_garmin
+from garminagent.analytics.report import MAX_WEEKS, build_report
 from garminagent.analytics.thresholds import (
     THRESHOLD_SPORTS,
     VALUE_TYPES,
@@ -165,7 +167,7 @@ def db_upgrade() -> None:
     settings = get_settings()
     url = settings.migration_database_url.get_secret_value()
     try:
-        migrate.upgrade(url, settings.db_app_role)
+        migrate.upgrade(url, settings.db_app_role, agent_role=settings.db_agent_role)
         revision = migrate.current_revision(url)
     except SQLAlchemyError as exc:
         log.error("migration failed: %s", exc.__class__.__name__)
@@ -175,7 +177,7 @@ def db_upgrade() -> None:
 
 @app.command("db-bootstrap")
 def db_bootstrap() -> None:
-    """Create the schema owner and app roles with the master login (DB_MASTER_USERNAME and
+    """Create the schema owner, app and agent roles with the master login (DB_MASTER_USERNAME and
     DB_MASTER_PASSWORD), for servers without compose's init script, such as RDS. Run it before
     `db-upgrade`; re-run it to set new passwords from the URLs. Exit code 2 if the settings or
     existing roles don't allow it, 1 on a database error."""
@@ -343,19 +345,54 @@ def analyze(
         "--full",
         help="Recompute every activity whose metrics or best efforts are out of date, ignoring the per-run cap.",
     ),
+    check: bool = typer.Option(
+        False, "--check", help="Compute nothing; count how the stored metrics compare with Garmin's own values."
+    ),
 ) -> None:
     """Run the analytics on stored data, as every sync does after FIT parsing: sport groups, the
     threshold timeline, per-activity metrics, the daily load series (fitness, fatigue, form,
     ramp) and per-activity best efforts. Metrics and best efforts are recomputed only where their
     inputs changed, at most
     ANALYTICS_MAX_ACTIVITIES per run unless --full. Makes no Garmin requests. Prints counts,
-    plus Garmin sport keys not yet grouped. Exit code 1 if a part failed."""
+    plus Garmin sport keys not yet grouped. Exit code 1 if a part failed.
+
+    With --check, only compare stored metrics with Garmin's moving time, normalized power, stress
+    score and HR zones, and print how many activities are within tolerance, outside it or not
+    comparable. Outside isn't a failure: the exit code stays 0."""
+    if check:
+        if full:
+            log.error("use --check or --full, not both: --check computes nothing")
+            raise typer.Exit(code=2)
+        with _athlete_sessions("analyze --check") as (sessions, athlete_id), sessions() as session:
+            compared = check_against_garmin(session, athlete_id)
+        typer.echo(json.dumps({"check": compared}, indent=2))
+        return
     options = AnalyticsOptions.from_settings(get_settings(), full=full)
     with _athlete_sessions("analyze", locked=True) as (sessions, athlete_id):
         result = run_analyze(sessions, athlete_id, options)
     typer.echo(json.dumps({"counts": result.counts, "unmapped_sport_keys": result.unmapped_keys}, indent=2))
     if result.counts.get("errors"):
         raise typer.Exit(code=1)
+
+
+@app.command()
+def report(
+    weeks: int = typer.Option(8, "--weeks", min=1, max=MAX_WEEKS, help="Weeks of load to show."),
+) -> None:
+    """Print weekly load, recovery trends, thresholds and best efforts, read as the agent role
+    (AGENT_DATABASE_URL) through the queries agents use. Days are UTC. It prints real health values to your
+    terminal only: don't run it where stdout is collected as logs, and don't share its output."""
+    try:
+        engine = make_engine(get_settings().agent_database_url.get_secret_value())
+        try:
+            with make_session_factory(engine)() as session:
+                shown = build_report(session, datetime.now(UTC).date(), weeks)
+        finally:
+            engine.dispose()
+    except Exception as exc:  # class name only: messages and frames may quote health values
+        log.error("report failed: %s", exc.__class__.__name__)
+        raise typer.Exit(code=1) from None
+    typer.echo(shown)
 
 
 @thresholds_app.command("set")

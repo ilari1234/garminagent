@@ -13,7 +13,8 @@ pending. `analyze --full` passes no cap.
 
 The coefficient is part of the fingerprint only. A reader who has every other input could
 tell which of the two values was used, but such a reader also has the HR load and the HR
-samples, which tell the same; agents see neither (ADR 0013, M6f).
+samples, which tell the same. Agents see HR load, average HR and the thresholds, so they could
+infer it too; the owner accepted that (ADR 0013, *Owner's decisions on M6f*).
 """
 
 import hashlib

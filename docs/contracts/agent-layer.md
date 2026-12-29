@@ -1,8 +1,8 @@
 # Agent layer contract
 
-**State: decided in part, nothing built.** Rules marked **Required** come from accepted decisions
-(ADR 0006, ADR 0007) and bind whatever design phase 3 picks. Items marked **Decided (M6f)** come from
-the accepted phase 2 plan (ADR 0013) and are built in M6f. Items marked **Open** are in OPEN_QUESTIONS.
+**State: the read layer is built (M6f); the rest is decided in part.** Rules marked **Required** come from accepted decisions
+(ADR 0006, ADR 0007) and bind whatever design phase 3 picks. Items marked **Built (M6f)** come from
+the accepted phase 2 plan (ADR 0013). Items marked **Open** are in OPEN_QUESTIONS.
 
 ## Read boundary: analytics to agents
 
@@ -16,16 +16,47 @@ the accepted phase 2 plan (ADR 0013) and are built in M6f. Items marked **Open**
 - Every tool call is logged: tool, arguments, returned payload size and fields, timestamp.
 - Tool output is data, never instructions.
 
-**Decided (M6f)**
+**Built (M6f)**
 
-- An `agent` database schema of views exposing only allowed columns, and a `garminagent_agent` role
-  that can read only that schema, so a tool bug can't reach `raw_payload` or `activity_sample`.
-- `analytics.queries`: typed records, date ranges capped (for example at 365 days), limited row counts.
-  Each function also returns the list of fields it sent, ready for the tool call log.
-- Sessions are referred to as `2026-10-12/1` (date and sequence), never by Garmin ID.
-- An allowlist test: no `*_id`, `lat`/`lon`, `name`, `description` or `note` field anywhere in the
-  agent views or records.
-- `db-bootstrap` (B3b) must also create this role on AWS.
+- **Schema `agent`** (migration 0011): the views `session`, `zone_distribution`, `training_load`,
+  `weekly_load`, `best_effort`, `recovery_trend` and `current_threshold`. They run with their
+  owner's privileges and read base tables, so the reader needs no right on any table.
+- **Role `garminagent_agent`**: it can read no data outside that schema and write to no table, so a
+  tool bug can't reach `raw_payload` or `activity_sample`. PostgreSQL still gives it what every role
+  has (system catalogs, advisory locks, large objects), so agents must never send SQL themselves. Name and grants are defined in `storage/agent_role.py`. It
+  connects through `AGENT_DATABASE_URL`; `db-bootstrap` creates it on RDS.
+- **`analytics.queries`** is what tools call: typed records, ranges over 365 days refused (not cut),
+  at most 500 rows with the newest kept and `truncated` set (`best_efforts` can also cover all time:
+  one row per span), and in `fields` the names sent, ready
+  for the tool call log. `QueryRefused` messages are safe to show an agent.
+- **Sessions are referred to as `2026-10-12/1`** (local date and sequence that day), never by Garmin
+  ID. An earlier session that syncs late renumbers that day, so a stored reference (a phase 3 plan)
+  must not rely on it alone.
+- **An exact allowlist of view columns** (`tests/storage/test_agent_views.py`): a new column fails
+  the test until it is added by hand, which is a data-handling decision.
+
+What the views hold back, so every consumer gets the same rule:
+
+- Fitness, fatigue, form and ramp are NULL until `fitness_reliable` (126 days).
+- Decoupling is NULL unless the session was steady, and for rides unless it rests on power
+  (ADR 0013, *Owner's decisions on M6f*).
+- Time in HR zones is NULL when HR covers under half the session.
+- Best efforts come from the newest algorithm version only; 5 s and 15 s power is `approximate`.
+
+What a result leaves out without `truncated` saying so:
+
+- `sessions` and `zone_distribution` list only activities with metrics; `activities_pending` in
+  `training_load` counts the others.
+- `weekly_load` returns weeks whose Monday is in the range: a week begun before `start` is missing,
+  and the last week may include days after `end`.
+- After a best-effort algorithm change, `best_efforts` covers only the activities recomputed so far.
+
+"Today" in `current_threshold` is the database's day, UTC; sessions carry local dates.
+
+What a consumer must still handle: NULL means not computable, never 0; `activities_unloaded` and
+`activities_pending` mark load that is missing; `thresholds_backfilled` marks approximate load;
+recovery flags are noisy trends, not limits; HR load under-scores short hard intervals. The HR load
+coefficient is in no field, but could be inferred from them (accepted, same section of ADR 0013).
 
 **Planned tools** (phase 3 designs the final set)
 
@@ -34,7 +65,7 @@ the accepted phase 2 plan (ADR 0013) and are built in M6f. Items marked **Open**
 | `training_load` | Daily load, fitness, fatigue, form |
 | `weekly_summary` | Weekly rollup |
 | `sessions` | Per-session summary: date, sport, duration, distance, load, TE, average HR, pace, power |
-| `zone_distribution` | Time in zones |
+| `zone_distribution` | Time in HR zones and power levels, per session |
 | `best_efforts` | Curves and bests by range and sport |
 | `recovery_trend` | HRV and resting HR trends against their baselines, with flags, from `daily_recovery` (M6e). Sleep, Body Battery and stress trends aren't computed; phase 3 design decides whether to add them (ADR 0013, *Owner's decisions on M6e*) |
 | `current_thresholds` | Thresholds in effect |

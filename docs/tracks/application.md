@@ -1,6 +1,6 @@
 # Track A: application
 
-Entry point for a session working on `src/` and migrations (phase 2 now: M6f). Read this
+Entry point for a session working on `src/` and migrations (phase 2's milestones M6a–M6f are built). Read this
 instead of every doc; follow the links only for what your milestone touches.
 
 ## Read first
@@ -9,12 +9,12 @@ instead of every doc; follow the links only for what your milestone touches.
    [PROJECT_STATE.md](../../PROJECT_STATE.md) on `origin/main`, or run `/session-start`.
 2. [ADR 0013](../../decisions/0013-analytics-design.md): the metric definitions, milestones and
    the owner's decisions. Read its *Decision* section and your milestone's part.
-3. [docs/build-notes/analytics.md](../build-notes/analytics.md): what M6a, M6b, M6c and M6d built
+3. [docs/build-notes/analytics.md](../build-notes/analytics.md): what M6a to M6f built
    and the choices they made. Your milestone builds on these.
 4. [docs/contracts/storage-schema.md](../contracts/storage-schema.md): which tables you may read
    and the invariants new tables must keep.
 5. Open questions your milestone touches in [OPEN_QUESTIONS.md](../../OPEN_QUESTIONS.md)
-   (40: lab test input, 41: decoupling steadiness).
+   (40: lab test input).
 
 Only if needed: [docs/plan.md](../plan.md) (phase 2 milestones, data handling for phase 3),
 [SECURITY.md](../../SECURITY.md) (its M6a and M6b reviews), the
@@ -44,8 +44,9 @@ Only if needed: [docs/plan.md](../plan.md) (phase 2 milestones, data handling fo
   resting HR, recovery, sleep, stress, weight) stay in the chat: never record them, or any
   description of them, in the repository, a PR or a commit (owner's decision, 2026-11-24).
   Exercise counts may be recorded in the build notes as before.
-- **Phase 3 is coming:** anything that may reach a model later follows *Data handling* in
-  docs/plan.md (derived metrics only, no GPS, free text or IDs).
+- **Agents read schema `agent` only.** A new or changed view column follows *Data handling* in
+  docs/plan.md (derived metrics only, no GPS, free text or IDs) and the allowlist in
+  `tests/storage/test_agent_views.py`.
 
 ## Finishing a milestone
 

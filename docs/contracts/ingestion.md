@@ -122,6 +122,7 @@ recorded in `sync_run`.
 Environment only (`.env` locally), read by `Settings`. See `src/garminagent/config.py` and
 `.env.example`: `GARMIN_PERSONAL_API_KEY`, `GARMIN_API_KEY_EXPIRES`, `GARMIN_BASE_URL`,
 `GARMIN_MIN_REQUEST_INTERVAL`, `GARMIN_MAX_RETRIES`, `DATABASE_URL`, `MIGRATION_DATABASE_URL`,
-`DB_APP_ROLE`, `SYNC_START_DATE` (default two years back), `SYNC_MAX_REQUESTS` (300, minimum 10),
+`DB_APP_ROLE`, `AGENT_DATABASE_URL`, `DB_AGENT_ROLE`, `SYNC_START_DATE` (default two years back),
+`SYNC_MAX_REQUESTS` (300, minimum 10),
 `SYNC_REFETCH_DAYS` (3), `SYNC_ACTIVITY_REFETCH_DAYS` (7), `SCHEDULE_INTERVAL_HOURS` (6),
 `SCHEDULE_CATCH_UP_MINUTES` (15), `DATA_DIR`, `LOG_LEVEL`, `LOG_FORMAT`. Secrets are `SecretStr`.

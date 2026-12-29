@@ -5,7 +5,8 @@ backups and troubleshooting. Security rules and routines are in [SECURITY.md](..
 this guide links to them rather than repeating them.
 
 All commands run from the repository root. `docker compose run --rm app <command>` runs a
-one-off command; every command prints its result as JSON on stdout and logs on stderr.
+one-off command; every command prints its result as JSON (`report`: text) on stdout and logs on
+stderr.
 
 ## First setup
 
@@ -13,7 +14,7 @@ one-off command; every command prints its result as JSON on stdout and logs on s
    expiry recommended) and copy it once.
 2. **`.env`** (gitignored, never committed): copy `.env.example` and set
    - `GARMIN_PERSONAL_API_KEY`, and `GARMIN_API_KEY_EXPIRES` (`YYYY-MM-DD`) for expiry warnings
-   - `POSTGRES_PASSWORD` and `APP_DB_PASSWORD` — your own values, e.g. `openssl rand -hex 24`
+   - `POSTGRES_PASSWORD`, `APP_DB_PASSWORD` and `AGENT_DB_PASSWORD` — your own values, e.g. `openssl rand -hex 24`
    - optionally `SYNC_START_DATE` to backfill further than two years.
 3. **Build and start:**
 
@@ -139,6 +140,23 @@ docker compose run --rm app analyze                  # rebuild the threshold tim
 `analyze`, it waits for no one: if a sync holds the lock it prints `"stopped": "already_running"`;
 run it again afterwards.
 
+### Adding the agent role
+
+Once, for a database volume created before M6f (2026-12-29). The init script runs only on new
+volumes, so create the read-only role by hand; no data is touched. First set `AGENT_DB_PASSWORD`
+in `.env`: compose refuses to start without it. Then:
+
+```bash
+docker compose build
+docker compose up -d db
+docker compose exec db psql -U garminagent -d garminagent -c "CREATE ROLE garminagent_agent LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS" -c "GRANT CONNECT ON DATABASE garminagent TO garminagent_agent"
+docker compose exec db psql -U garminagent -d garminagent -c "\password garminagent_agent"   # asks for AGENT_DB_PASSWORD's value
+docker compose up -d     # migrate creates the views and grants them to the role
+```
+
+If `migrate` ran before the role existed, run it again: `docker compose run --rm migrate` grants
+the role each time.
+
 ## Analytics and thresholds
 
 Every sync ends with the `analyze` step (phase 2, ADR 0013); `garminagent analyze` runs it alone.
@@ -169,7 +187,9 @@ counts those that have no load at all, and `daily_load_reliable_days` counts day
 
 Best efforts follow the same rule as the metrics: recomputed only when an activity's FIT file,
 day, sport or the algorithm changes, at most `ANALYTICS_MAX_ACTIVITIES` per run
-(`best_effort_pending` counts what is left; `analyze --full` does it at once). After the upgrade
+(`best_effort_pending` counts what is left; `analyze --full` does it at once). After an upgrade
+that changes the best-effort algorithm, run `analyze --full`: until every activity is recomputed,
+`report` and agents see bests from the recomputed ones only. After the upgrade
 to M6d every activity is pending once. `best_effort_spikes` counts GPS jumps whose
 distance was dropped in this run (efforts go on across them, a little slower), and
 `best_effort_counter_drops` distance resets that broke a track.
@@ -217,6 +237,26 @@ LTHR 80–230, max HR 100–250, resting HR 25–120, FTP 30–700 W, threshold 
 `thresholds list` prints values to your terminal only; logs never carry them. It is for
 interactive use: don't run it where stdout is collected as logs (a scheduled container, CloudWatch).
 
+### Checking the numbers
+
+```bash
+docker compose run --rm app analyze --check
+docker compose run --rm app report --weeks 8
+```
+
+`analyze --check` computes nothing. It counts, per comparison, how many activities are `within`
+tolerance of Garmin's own value, `outside` it or `not_comparable`: moving time (±5 %), weighted
+power (±5 %), power load at Garmin's implied FTP (±10 %) and HR zone shares (±5 points). Counts
+only, so its output can be shared. `outside` is something to look into, not a failure. HR load isn't
+covered: Garmin has no value on the same scale (ADR 0013, *Owner's decisions on M6f*).
+
+`report` prints weekly load, recovery trends, the thresholds in effect and best efforts, read as
+`garminagent_agent` through the queries agents will use. **It shows real health values:** keep its
+output in your terminal, out of chats and pull requests, and don't run it where stdout is
+collected as logs. If it fails with `OperationalError`, the agent role or its password is missing
+(*Adding the agent role* above); `db-upgrade` also warns about a missing role. Days are UTC, so
+just after local midnight the newest session may not show yet.
+
 ## Backups and restore
 
 Backups contain your health data. Keep them out of the repository (`data/` is gitignored)
@@ -259,7 +299,7 @@ before going live.
 | Local | AWS |
 |---|---|
 | `scheduler` service (`schedule` loop) | EventBridge Scheduler → ECS Fargate task running `sync` (one-shot) every few hours, plus a more frequent rule until the backfill is complete; the advisory lock prevents overlaps |
-| `docker/postgres/init` (creates the app role) | ECS task running `db-bootstrap` once with the RDS master secret, then again only to set new passwords |
+| `docker/postgres/init` (creates the app and agent roles) | ECS task running `db-bootstrap` once with the RDS master secret, then again only to set new passwords |
 | `migrate` service | ECS task running `db-upgrade` as a deployment step |
 | Postgres container | RDS PostgreSQL 18, `sslmode=verify-full` with the RDS CA bundle in the image, `DB_REQUIRE_VERIFY_FULL=true`, KMS encryption, automated backups |
 | `appdata` volume | `BLOB_BACKEND=s3`, `BLOB_S3_BUCKET`: the S3 `BlobStore`, SSE-KMS |
@@ -272,8 +312,10 @@ before going live.
 `garminagent db-bootstrap` logs in with `DB_MASTER_USERNAME` and `DB_MASTER_PASSWORD` (ECS fills
 them from the RDS-managed secret's `username` and `password` keys) at the host, port and database
 of `MIGRATION_DATABASE_URL`. It creates the owner (the user in `MIGRATION_DATABASE_URL`) and the app
-role (the user in `DATABASE_URL`, which must equal `DB_APP_ROLE`) with their URLs' passwords, gives
-both CONNECT, takes CONNECT away from PUBLIC, and lets the owner create in schema `public`. Then
+role (the user in `DATABASE_URL`, which must equal `DB_APP_ROLE`) and the agent role (the user in
+`AGENT_DATABASE_URL`, which must equal `DB_AGENT_ROLE`) with their URLs' passwords, gives each
+CONNECT, takes CONNECT away from PUBLIC, and lets the owner create in schema `public` and create
+schemas (`agent`). Then
 `db-upgrade` runs as the owner, as locally. To rotate a role's password, put the new one in its URL
 secret and run `db-bootstrap` again: it changes passwords only, and refuses an existing role with
 elevated attributes. The URLs need `?sslmode=verify-full`; the image's `PGSSLROOTCERT` points libpq
@@ -284,7 +326,7 @@ at the RDS CA bundle. Locally the compose init script stays the bootstrap: there
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
-| `required variable POSTGRES_PASSWORD is missing a value` | passwords not in `.env` | set `POSTGRES_PASSWORD` and `APP_DB_PASSWORD` |
+| `required variable POSTGRES_PASSWORD is missing a value` | passwords not in `.env` | set `POSTGRES_PASSWORD`, `APP_DB_PASSWORD` and `AGENT_DB_PASSWORD` |
 | `database_error`, OperationalError on login | `.env` passwords changed after the volume was created | recreate with `docker compose down -v` (deletes data) |
 | Old behaviour after `git pull` | image not rebuilt | `docker compose build && docker compose up -d` |
 | Sync stays at `budget` for days | very long history | normal while catching up; or raise `SYNC_MAX_REQUESTS` cautiously |

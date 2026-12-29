@@ -3,11 +3,12 @@
 **Status:** Accepted (owner's decision, 2026-11-03). The phase 2 planning session produced this on
 2026-10-29 and revised it on 2026-11-03 after the orchestrator change (#8) and two real-data runs;
 the owner's answers are recorded below. M6a (2026-11-07), M6b (2026-11-09), M6c (2026-11-12),
-M6d (2026-11-22) and M6e (2026-11-24) are built; what was built, choices made where this ADR left room, and the real-data findings are in
+M6d (2026-11-22), M6e (2026-11-24) and M6f (2026-12-29) are built; what was built, choices made where this ADR left room, and the real-data findings are in
 [docs/build-notes/analytics.md](../docs/build-notes/analytics.md) (ADR 0017). The owner's answers
 on M6b's threshold inputs are under *Owner's decisions on M6b's inputs*, and on M6c's series under
 *Owner's decisions on M6c*, on M6d's best efforts under *Owner's decisions on M6d*, and on M6e's
-recovery trends under *Owner's decisions on M6e*. M6f is not built yet.
+recovery trends under *Owner's decisions on M6e*, and on M6f's agent read layer under
+*Owner's decisions on M6f*.
 Formulas were checked against the sources below on 2026-10-29; two items remain unverified (see
 Consequences).
 
@@ -253,6 +254,37 @@ Source check (2026-11-23):
 - Schneider et al. 2019 ([Frontiers in Physiology](https://www.frontiersin.org/journals/physiology/articles/10.3389/fphys.2019.00582/full))
   uses 0.2 × the between-subject SD over a 4-day baseline: a group rule that doesn't fit one
   athlete.
+
+## Owner's decisions on M6f (2026-12-29)
+
+Answered one at a time before M6f was built.
+
+- **Agents see decoupling only for steady sessions** (closes former OPEN_QUESTIONS 41): at most 5 %
+  of the session's HR-zone time in zones 4-5, else NULL. The number is ours; no source gives one.
+  It limits hard time rather than requiring easy time, because HR drifting up into zone 3 is what
+  decoupling should catch. **Rides also need power**, since speed on a ride mostly reflects wind and
+  hills. Known costs: long runs at marathon effort may be hidden, and hilly runs can still mislead.
+  `activity_metrics` still stores every value; the rule lives in the agent view.
+- **Agents may be able to infer the HR load coefficient, and so sex; accepted.** The views never
+  hold `ANALYTICS_TRIMP_B`, but they hold HR load, duration, average HR and max, resting and
+  threshold HR, and only two values are possible, so enough steady sessions would tell them apart.
+  Withholding the thresholds would not prevent it and would take away what a plan needs for HR
+  targets. The only intended reader is the owner's own agents on Bedrock, in the EU with retention
+  `none`. The 2026-11-03 decision stands otherwise: the value itself is never stored, shown,
+  logged or sent.
+- **`report` is a terminal summary read through the agent role:** weekly load with fitness, fatigue,
+  form and ramp (`--weeks`, default 8), the latest recovery trends, the thresholds in effect, and
+  best efforts of the last 90 days beside the all-time ones. It uses the agents' own queries, so
+  the owner sees what an agent would and each run tests the boundary. Real values go to stdout
+  only, never to logs or `sync_run`, and its output isn't shared in chat or a PR.
+- **`analyze --check` compares four things with Garmin's own values**, as counts of within, outside
+  and not comparable: moving time against the timer duration (±5 %); weighted power against
+  normalized power (±5 %); power load, at the FTP Garmin's own numbers imply, against its stress
+  score (±10 %, since power is squared); and each HR zone's share of time (±5 percentage points in
+  every zone), only where the zone floors were known on the day. The tolerances are judgement, not
+  a standard. A mismatch is something to explain, not a failure (exit code 0), and the tolerances
+  aren't widened to make it go away. **HR load can't be checked this way**: Garmin's training load
+  is on another scale, so HR load rests on the hand-computed tests.
 
 ## Alternatives considered
 

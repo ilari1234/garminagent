@@ -1,9 +1,10 @@
 # Local development stack. On AWS the same image runs as ECS tasks against RDS, with
 # settings injected as environment variables (from Secrets Manager) instead of .env.
 #
-# Two database roles: `garminagent` owns the schema and runs migrations; `garminagent_app`
-# (created by docker/postgres/init on first start) can only read and write data. There are no
-# default passwords: set POSTGRES_PASSWORD and APP_DB_PASSWORD in .env (see .env.example).
+# Three database roles: `garminagent` owns the schema and runs migrations; `garminagent_app` can
+# only read and write data; `garminagent_agent` can only read the views in schema `agent`. The
+# last two are created by docker/postgres/init on first start. There are no default passwords:
+# set POSTGRES_PASSWORD, APP_DB_PASSWORD and AGENT_DB_PASSWORD in .env (see .env.example).
 services:
   db:
     image: postgres:18@sha256:edb0c08dc33befd0262ab3b5cf1c4f3f8cfd8b09e88c05b45adee29d6761ddb6
@@ -12,6 +13,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
       POSTGRES_DB: garminagent
       APP_DB_PASSWORD: ${APP_DB_PASSWORD:?}
+      AGENT_DB_PASSWORD: ${AGENT_DB_PASSWORD:?}
     volumes:
       - pgdata:/var/lib/postgresql
       - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
@@ -46,6 +48,8 @@ services:
       # here, so code in the app container can't connect as the owner; only `migrate` needs them.
       POSTGRES_PASSWORD: ""
       MIGRATION_DATABASE_URL: ""
+      AGENT_DB_PASSWORD: "" # sync never reads as the agent
+      AGENT_DATABASE_URL: ""
     volumes:
       - appdata:/data
     depends_on:
@@ -72,6 +76,7 @@ services:
         required: false
     environment:
       DATABASE_URL: postgresql+psycopg://garminagent_app:${APP_DB_PASSWORD}@db:5432/garminagent
+      AGENT_DATABASE_URL: postgresql+psycopg://garminagent_agent:${AGENT_DB_PASSWORD}@db:5432/garminagent # `report`
       POSTGRES_PASSWORD: "" # as in scheduler: no owner credentials in the app container
       MIGRATION_DATABASE_URL: ""
     volumes:
