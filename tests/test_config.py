@@ -60,11 +60,20 @@ def test_invalid_app_roles_are_rejected(monkeypatch: pytest.MonkeyPatch, role: s
         Settings()
 
 
+def test_agent_role_and_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert Settings().db_agent_role == "garminagent_agent"
+    assert Settings().agent_database_url.get_secret_value().startswith("postgresql+psycopg://garminagent_agent@")
+    monkeypatch.setenv("DB_AGENT_ROLE", "x; DROP TABLE athlete")
+    with pytest.raises(ValidationError, match="DB_AGENT_ROLE must be"):
+        Settings()
+
+
 def test_redacted_hides_secrets(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("GARMIN_PERSONAL_API_KEY", "secret-key")
     password = secrets.token_hex(8)  # built at runtime: no credential-shaped literals in the repo
     url = URL.create("postgresql+psycopg", username="user", password=password, host="db", port=5432, database="app")
     monkeypatch.setenv("DATABASE_URL", url.render_as_string(hide_password=False))
+    monkeypatch.setenv("AGENT_DATABASE_URL", url.render_as_string(hide_password=False))
     shown = str(Settings().redacted())
     assert "secret-key" not in shown
     assert password not in shown

@@ -251,7 +251,7 @@ def test_new_tables_are_granted_explicitly_without_default_privileges(
         conn.execute(text(f"ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM {role}"))
         conn.execute(text(f"ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON SEQUENCES FROM {role}"))
     try:
-        migrate.upgrade(migrated.owner_url, role)
+        migrate.upgrade(migrated.owner_url, role, agent_role=migrated.agent_role)
         with owner_engine.connect() as conn:
             for table in tables:
                 for privilege in ("SELECT", "INSERT", "UPDATE", "DELETE"):

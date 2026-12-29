@@ -10,10 +10,11 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, SecretStr, field_validator, model_validator
+from pydantic import Field, SecretStr, ValidationInfo, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import make_url
 
+from garminagent.storage.agent_role import AGENT_ROLE
 from garminagent.urls import validate_base_url
 
 # Local defaults point at the compose database: the app as the least-privilege role, migrations
@@ -21,6 +22,7 @@ from garminagent.urls import validate_base_url
 # MIGRATION_DATABASE_URL (with passwords) in .env, or as secrets on AWS.
 DEFAULT_DATABASE_URL = "postgresql+psycopg://garminagent_app@127.0.0.1:5432/garminagent"
 DEFAULT_MIGRATION_DATABASE_URL = "postgresql+psycopg://garminagent@127.0.0.1:5432/garminagent"
+DEFAULT_AGENT_DATABASE_URL = f"postgresql+psycopg://{AGENT_ROLE}@127.0.0.1:5432/garminagent"
 # Postgres role names are interpolated into GRANT statements, so only plain identifiers.
 MIN_SYNC_REQUESTS = 10
 DEFAULT_ANALYTICS_MAX_ACTIVITIES = 200
@@ -49,6 +51,9 @@ class Settings(BaseSettings):
     database_url: SecretStr = SecretStr(DEFAULT_DATABASE_URL)
     migration_database_url: SecretStr = SecretStr(DEFAULT_MIGRATION_DATABASE_URL)
     db_app_role: str = "garminagent_app"
+    # The agent read layer (M6f): a role that can read the views in schema `agent` only.
+    agent_database_url: SecretStr = SecretStr(DEFAULT_AGENT_DATABASE_URL)
+    db_agent_role: str = AGENT_ROLE
     # Fail instead of warning when a non-local database is reached without sslmode=verify-full.
     # Set on AWS, where the URLs are typed in by hand; off locally, where compose has no TLS.
     db_require_verify_full: bool = False
@@ -86,11 +91,13 @@ class Settings(BaseSettings):
     def _base_url_is_safe(cls, value: str) -> str:
         return validate_base_url(value)
 
-    @field_validator("db_app_role")
+    @field_validator("db_app_role", "db_agent_role")
     @classmethod
-    def _role_is_identifier(cls, value: str) -> str:
+    def _role_is_identifier(cls, value: str, info: ValidationInfo) -> str:
         if not ROLE_NAME.fullmatch(value):
-            raise ValueError("DB_APP_ROLE must be a lowercase identifier (letters, digits, underscore)")
+            raise ValueError(
+                f"{(info.field_name or '').upper()} must be a lowercase identifier (letters, digits, underscore)"
+            )
         return value
 
     @field_validator("analytics_trimp_b")
@@ -129,6 +136,8 @@ class Settings(BaseSettings):
             "database_url": _hide_password(self.database_url),
             "migration_database_url": _hide_password(self.migration_database_url),
             "db_app_role": self.db_app_role,
+            "agent_database_url": _hide_password(self.agent_database_url),
+            "db_agent_role": self.db_agent_role,
             "db_require_verify_full": self.db_require_verify_full,
             "db_master_username": "set" if self.db_master_username else None,
             "db_master_password": "set" if self.db_master_password else None,

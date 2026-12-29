@@ -230,7 +230,8 @@ from the AWS track (code-only) lands before M6a.
   agent needs them. Garmin's HRV status stays readable in `hrv_summary`.
 - **M6f — Agent read layer:** `agent` schema of allowlisted views, `garminagent_agent` role with
   SELECT on that schema only, typed bounded queries without Garmin IDs, `analyze --check`
-  (counts within tolerance against Garmin's own values) and `report`; migration 0011.
+  (counts within tolerance against Garmin's own values) and `report` (a terminal summary read
+  through the agent role); migration 0011.
 
 ## Later phases (outline)
 

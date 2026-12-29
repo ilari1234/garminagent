@@ -132,7 +132,9 @@ migration. Release dates checked on PyPI on 2026-11-07.
   bootstrap, and the integration tests run `db-bootstrap` on the compose Postgres image with an
   RDS-like master (CREATEROLE, CREATEDB, not a superuser), then all migrations as its owner. M6f's
   `garminagent_agent` is a marked extension point (a third role of kind `member`, name and grants
-  from M6f's `garminagent.storage` module, password from `AGENT_DATABASE_URL`); not built.
+  from M6f's `garminagent.storage` module, password from `AGENT_DATABASE_URL`). Built in M6f
+  (2026-12-29): `db-bootstrap` requires `AGENT_DATABASE_URL`, and also gives the owner CREATE on the
+  database, which migration 0011 needs to create schema `agent`.
 - **TLS guard.** `warn_if_insecure` became `check_tls`: with `DB_REQUIRE_VERIFY_FULL`, a non-local
   host without `sslmode=verify-full` raises before connecting, from `make_engine` (app,
   `current_revision`, `db-bootstrap`) and the Alembic env (migrations). `make_engine` takes the flag

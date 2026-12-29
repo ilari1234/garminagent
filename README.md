@@ -35,7 +35,7 @@ uv run garminagent config      # effective settings, secrets masked
 uv run garminagent db-check    # can we reach Postgres?
 uv run garminagent auth-check  # does the Garmin API key work? (prints only the token expiry)
 uv run garminagent db-upgrade  # apply migrations (as the schema owner)
-uv run garminagent db-bootstrap  # RDS only: create the owner and app roles with the master login
+uv run garminagent db-bootstrap  # RDS only: create the owner, app and agent roles with the master login
 uv run garminagent sync       # fetch new Garmin data (resumable; re-run until complete)
 uv run garminagent schedule   # sync now and then on a schedule (what the compose scheduler runs)
 uv run garminagent status     # sync health; --max-age-hours N for health checks
@@ -43,6 +43,8 @@ uv run garminagent sync --since 2019-01-01  # extend history backwards
 uv run garminagent parse-fit  # (re)parse downloaded FIT files; no Garmin requests
 uv run garminagent renormalize activities  # re-parse stored responses after an upgrade; no Garmin requests
 uv run garminagent analyze    # sport groups, thresholds, per-activity metrics, daily load; --full lifts the cap
+uv run garminagent analyze --check  # counts: our metrics against Garmin's own values
+uv run garminagent report     # load, recovery, thresholds, best efforts (real values: terminal only)
 uv run garminagent thresholds list --at 2026-11-01 --sport run  # thresholds in effect, with sources
 uv run garminagent thresholds set ftp 250 --sport ride  # a manual value outranks Garmin's
 uv run garminagent purge-data --yes  # delete ALL stored data (rows and files)
@@ -72,13 +74,14 @@ FIT decoding uses Garmin's `garmin-fit-sdk` under the *FIT Protocol License Agre
 using this project you use the SDK under those terms. Built images contain the SDK and must
 not be published (see SECURITY.md).
 
-Postgres has two roles: `garminagent` owns the schema and runs migrations, and
-`garminagent_app` (what the app connects as) can only read and write data. The app role is
-created by `docker/postgres/init` when the database volume is first initialized; with an
-older volume, recreate it once with `docker compose down -v` (this deletes local data).
-On RDS, which has no init script, `db-bootstrap` creates both roles instead (docs/operations.md,
+Postgres has three roles: `garminagent` owns the schema and runs migrations, `garminagent_app`
+(what the app connects as) can only read and write data, and `garminagent_agent` (what `report`
+and, later, agents connect as) can only read the views in schema `agent`. The last two are
+created by `docker/postgres/init` when the database volume is first initialized; for a volume
+older than the agent role, see docs/operations.md (Adding the agent role).
+On RDS, which has no init script, `db-bootstrap` creates the roles instead (docs/operations.md,
 Moving to AWS).
-There are no default passwords: set `POSTGRES_PASSWORD` and `APP_DB_PASSWORD` in `.env` first
+There are no default passwords: set `POSTGRES_PASSWORD`, `APP_DB_PASSWORD` and `AGENT_DB_PASSWORD` in `.env` first
 (see `.env.example`); compose refuses to start without them.
 
 ## Configuration
@@ -92,6 +95,8 @@ All settings come from environment variables (or `.env`):
 | `DATABASE_URL` | local Postgres as `garminagent_app`, no password | App connection (data access only), `postgresql+psycopg://…` |
 | `MIGRATION_DATABASE_URL` | local Postgres as `garminagent`, no password | Schema owner, used only by `db-upgrade` |
 | `DB_APP_ROLE` | `garminagent_app` | Role the migrations grant data access to |
+| `AGENT_DATABASE_URL` | local Postgres as `garminagent_agent`, no password | Secret. Read-only connection to the agent views, used by `report` and `db-bootstrap` |
+| `DB_AGENT_ROLE` | `garminagent_agent` | Role that may read schema `agent` only |
 | `DB_REQUIRE_VERIFY_FULL` | `false` | `true` refuses a non-local database URL without `sslmode=verify-full` (set on AWS) |
 | `DB_MASTER_USERNAME`, `DB_MASTER_PASSWORD` | – | Secrets. RDS master login, used only by `db-bootstrap` |
 | `DATA_DIR` | `data` (`/data` in the image) | Raw activity files (`DATA_DIR/blobs`) with the local backend |
@@ -121,7 +126,7 @@ uv run pytest
 ```
 
 Database tests are marked `integration` and run only when `TEST_DATABASE_URL` is set. Each run
-creates and drops its own throwaway database and app role (so the URL needs a role allowed to
+creates and drops its own throwaway database and roles (so the URL needs a role allowed to
 create both, like the compose owner) and never touches the real database:
 
 ```bash

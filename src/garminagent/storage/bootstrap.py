@@ -5,14 +5,15 @@ master user (ADR 0008, B3b). So this logs in with the master credentials (DB_MAS
 DB_MASTER_PASSWORD; host, port and database from MIGRATION_DATABASE_URL) and, in one
 transaction:
 
-- creates the schema owner named in MIGRATION_DATABASE_URL and the app role named in
-  DATABASE_URL, each with its URL's password, both `NOSUPERUSER NOCREATEDB NOCREATEROLE
+- creates the schema owner named in MIGRATION_DATABASE_URL, the app role named in DATABASE_URL
+  and the agent role named in AGENT_DATABASE_URL, each with its URL's password, all `NOSUPERUSER NOCREATEDB NOCREATEROLE
   NOREPLICATION NOBYPASSRLS` like the compose app role;
-- takes CONNECT on the database away from PUBLIC and gives it to both roles, as the init script
-  does for the app role;
+- takes CONNECT on the database away from PUBLIC and gives it to these roles, as the init script
+  does for the app and agent roles;
 - lets the owner create objects in schema `public` (PostgreSQL 15+ grants that to nobody but
   the database owner, which is the master here). `WITH GRANT OPTION`, so migration 0001 can
-  still grant the app role USAGE on the schema, unchanged.
+  still grant the app role USAGE on the schema, unchanged;
+- lets the owner create schemas in the database: migration 0011 creates schema `agent`.
 
 Table grants stay with the migrations, run afterwards by `db-upgrade` as the owner. A re-run
 sets each role's password from its URL and changes nothing else about an existing role; it
@@ -74,25 +75,32 @@ def plan(settings: Settings) -> BootstrapPlan:
     roles = [
         _role_from_url(owner_url, "MIGRATION_DATABASE_URL", "owner"),
         _role_from_url(make_url(settings.database_url.get_secret_value()), "DATABASE_URL", "member"),
-        # M6f adds `garminagent_agent` here: a third `member`, its name and grants from the one
-        # `garminagent.storage` module M6f creates (agreed with track A), its password from
-        # AGENT_DATABASE_URL. Its table grants come from M6f's migration, like the app role's.
+        _role_from_url(make_url(settings.agent_database_url.get_secret_value()), "AGENT_DATABASE_URL", "member"),
     ]
-    app = roles[1]
+    _, app, agent = roles
     if app.name != settings.db_app_role:
         raise BootstrapError(
             f"DATABASE_URL's user {app.name} is not DB_APP_ROLE ({settings.db_app_role}), which the migrations grant to"
         )
+    if agent.name != settings.db_agent_role:
+        raise BootstrapError(
+            f"AGENT_DATABASE_URL's user {agent.name} is not DB_AGENT_ROLE ({settings.db_agent_role}),"
+            " which the migrations grant to"
+        )
     names = [role.name for role in roles]
     if len(set(names)) != len(names):
-        raise BootstrapError("MIGRATION_DATABASE_URL and DATABASE_URL must name different users")
+        raise BootstrapError("MIGRATION_DATABASE_URL, DATABASE_URL and AGENT_DATABASE_URL must name different users")
     if master in names:
         raise BootstrapError("DB_MASTER_USERNAME must differ from the database URLs' users: nothing runs as the master")
     if not owner_url.database:
         raise BootstrapError("MIGRATION_DATABASE_URL names no database")
-    app_url = make_url(settings.database_url.get_secret_value())
-    if (app_url.host, app_url.port, app_url.database) != (owner_url.host, owner_url.port, owner_url.database):
-        raise BootstrapError("DATABASE_URL and MIGRATION_DATABASE_URL must point at the same host, port and database")
+    for setting, secret in (
+        ("DATABASE_URL", settings.database_url),
+        ("AGENT_DATABASE_URL", settings.agent_database_url),
+    ):
+        url = make_url(secret.get_secret_value())
+        if (url.host, url.port, url.database) != (owner_url.host, owner_url.port, owner_url.database):
+            raise BootstrapError(f"{setting} and MIGRATION_DATABASE_URL must point at the same host, port and database")
     master_url = owner_url.set(username=master, password=settings.db_master_password.get_secret_value())
     return BootstrapPlan(master_url=master_url, database=owner_url.database, roles=tuple(roles))
 
@@ -161,6 +169,7 @@ def _grant(cur: psycopg.Cursor[Any], steps: BootstrapPlan) -> None:
     cur.execute(sql.SQL("REVOKE CREATE ON SCHEMA public FROM PUBLIC"))
     for owner in owners:
         cur.execute(sql.SQL("GRANT USAGE, CREATE ON SCHEMA public TO {} WITH GRANT OPTION").format(owner))
+        cur.execute(sql.SQL("GRANT CREATE ON DATABASE {} TO {}").format(database, owner))
 
 
 def _verify(cur: psycopg.Cursor[Any], steps: BootstrapPlan) -> None:
@@ -178,6 +187,9 @@ def _verify(cur: psycopg.Cursor[Any], steps: BootstrapPlan) -> None:
             cur.execute("SELECT has_schema_privilege(%s, 'public', 'CREATE WITH GRANT OPTION')", (role.name,))
             if not _scalar(cur):
                 problems.append(f"{role.name} can't create in schema public")
+            cur.execute("SELECT has_database_privilege(%s, %s, 'CREATE')", (role.name, steps.database))
+            if not _scalar(cur):
+                problems.append(f"{role.name} can't create schemas")
     if problems:
         raise BootstrapError(
             f"grants did not take effect ({'; '.join(problems)}); does the master user own database {steps.database}?"

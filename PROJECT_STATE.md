@@ -1,7 +1,7 @@
 # Project state
 
 **What git can't tell you:** owners, blockers, decisions waiting on the owner, and what comes next.
-Last updated 2026-11-24. Facts that git and GitHub already hold are read from them, not copied here
+Last updated 2026-12-29. Facts that git and GitHub already hold are read from them, not copied here
 ([ADR 0016](decisions/0016-status-from-git.md)):
 
 | Question | Ask |
@@ -30,7 +30,7 @@ ultra, road and gravel cycling) from the owner's Garmin Connect data. Single use
 | M6c fitness, fatigue, form | **Done** ([build notes](docs/build-notes/analytics.md#m6c-as-built-2026-11-12), [review](docs/reviews/m6c-review.md), [real-data check](docs/build-notes/analytics.md#real-data-check-for-m6c-2026-11-17)) | | M6b | |
 | M6d best efforts | **Done** ([build notes](docs/build-notes/analytics.md#m6d-as-built-2026-11-22), [review](docs/reviews/m6d-review.md), [real-data check](docs/build-notes/analytics.md#real-data-check-for-m6d-2026-11-22)) | | M6b | |
 | M6e recovery trends | **Done** ([build notes](docs/build-notes/analytics.md#m6e-as-built-2026-11-24), [review](docs/reviews/m6e-review.md), real-data check run 2026-11-24, results kept out of the repo) | | M6b | |
-| M6f agent read layer | **Next** (ADR 0013) | Track A | M6a–M6e | OPEN_QUESTIONS 41 (decoupling steadiness); 40 (lab test input) only if built first |
+| M6f agent read layer | **Done** ([build notes](docs/build-notes/analytics.md#m6f-as-built-2026-12-29), [phase 2 review](docs/reviews/phase2-review.md): phase 2 done) | Owner's terminal | M6a–M6e | Owner adds the agent role and runs the real-data check |
 | AWS plan | **Accepted** ([ADR 0008](decisions/0008-cloud-deployment.md), [docs/aws-deployment.md](docs/aws-deployment.md)) | | | |
 | AWS B0 tooling | **Done**; its `infra-*` checks are required on `main` | | | |
 | AWS B1 foundation | **Done** (code; [build notes](docs/build-notes/aws.md#b1-implementation-2026-11-09), [review](docs/reviews/b1-review.md)) | Owner's terminal | B0 | Owner applies by [docs/aws-b1-checklist.md](docs/aws-b1-checklist.md) |
@@ -50,8 +50,9 @@ Chores (Dependabot, CVE bumps) go to a separate short session.
 
 Open items only. Each one points at its row above instead of restating it.
 
-1. **Track A:** M6f, the last milestone of phase 2. It settles OPEN_QUESTIONS 41 and ends with a
-   `reviewer` subagent review of phase 2.
+1. **Owner, own terminal:** upgrade to M6f by docs/operations.md, *Adding the agent role* (a new
+   `AGENT_DB_PASSWORD`, one command for the role), then run `analyze --check` and `report`. Bring
+   back the check's counts only.
 2. **Owner, own terminal:** apply B1 by [docs/aws-b1-checklist.md](docs/aws-b1-checklist.md)
    (console steps, `org` and `account` applies, state migration, section 8 checks including firing
    the budget action once), then record the checks as yes/no in SECURITY.md's B1 review.

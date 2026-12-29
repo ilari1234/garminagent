@@ -43,7 +43,7 @@ def test_every_view_belongs_to_a_layer_and_has_no_location_or_free_text_columns(
 def test_downgrade_and_upgrade_round_trip(migrated: PgDatabase, owner_engine: Engine) -> None:
     migrate.downgrade(migrated.owner_url, migrated.app_role, "base")
     assert set(inspect(owner_engine).get_table_names()) <= {"alembic_version"}
-    migrate.upgrade(migrated.owner_url, migrated.app_role)
+    migrate.upgrade(migrated.owner_url, migrated.app_role, agent_role=migrated.agent_role)
     engine = create_engine(migrated.owner_url)
     try:
         assert set(Base.metadata.tables) <= set(inspect(engine).get_table_names())

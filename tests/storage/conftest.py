@@ -23,6 +23,8 @@ class PgDatabase:
     owner_url: str
     app_url: str
     app_role: str
+    agent_url: str
+    agent_role: str
 
 
 @pytest.fixture(scope="session")
@@ -32,13 +34,16 @@ def test_database() -> Iterator[PgDatabase]:
         pytest.skip("TEST_DATABASE_URL not set")
     suffix = secrets.token_hex(4)
     db_name, role, password = f"garminagent_test_{suffix}", f"ga_app_test_{suffix}", secrets.token_hex(16)
+    # Its own name: roles are per server, and a developer's may hold the real agent role.
+    agent = f"ga_agent_test_{suffix}"
     admin = create_engine(server_url, isolation_level="AUTOCOMMIT")
     server = make_url(server_url)
     # Names and password are generated hex above; DDL can't take bind parameters.
     with admin.connect() as conn:
         conn.execute(text(f'CREATE DATABASE "{db_name}"'))
-        conn.execute(text(f"CREATE ROLE {role} LOGIN PASSWORD '{password}' NOSUPERUSER NOCREATEDB NOCREATEROLE"))
-        conn.execute(text(f'GRANT CONNECT ON DATABASE "{db_name}" TO {role}'))
+        for name in (role, agent):
+            conn.execute(text(f"CREATE ROLE {name} LOGIN PASSWORD '{password}' NOSUPERUSER NOCREATEDB NOCREATEROLE"))
+            conn.execute(text(f'GRANT CONNECT ON DATABASE "{db_name}" TO {name}'))
     try:
         yield PgDatabase(
             owner_url=server.set(database=db_name).render_as_string(hide_password=False),
@@ -46,17 +51,22 @@ def test_database() -> Iterator[PgDatabase]:
                 hide_password=False
             ),
             app_role=role,
+            agent_url=server.set(database=db_name, username=agent, password=password).render_as_string(
+                hide_password=False
+            ),
+            agent_role=agent,
         )
     finally:
         with admin.connect() as conn:
             conn.execute(text(f'DROP DATABASE IF EXISTS "{db_name}" WITH (FORCE)'))
-            conn.execute(text(f"DROP ROLE IF EXISTS {role}"))
+            for name in (role, agent):
+                conn.execute(text(f"DROP ROLE IF EXISTS {name}"))
         admin.dispose()
 
 
 @pytest.fixture(scope="session")
 def migrated(test_database: PgDatabase) -> PgDatabase:
-    migrate.upgrade(test_database.owner_url, test_database.app_role)
+    migrate.upgrade(test_database.owner_url, test_database.app_role, agent_role=test_database.agent_role)
     return test_database
 
 
@@ -74,6 +84,14 @@ def owner_engine(migrated: PgDatabase) -> Iterator[Engine]:
 def app_sessions(migrated: PgDatabase, owner_engine: Engine) -> Iterator[sessionmaker[Session]]:
     """Sessions as the least-privilege app role, like the real app."""
     engine = make_engine(migrated.app_url)
+    yield make_session_factory(engine)
+    engine.dispose()
+
+
+@pytest.fixture
+def agent_sessions(migrated: PgDatabase, owner_engine: Engine) -> Iterator[sessionmaker[Session]]:
+    """Sessions as the agent role, which may read schema `agent` only."""
+    engine = make_engine(migrated.agent_url)
     yield make_session_factory(engine)
     engine.dispose()
 

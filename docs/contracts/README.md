@@ -20,4 +20,4 @@ Raw layer ──normalize──▶ Normalized layer         storage-schema.md
 |---|---|---|
 | [ingestion.md](ingestion.md) | Garmin → client → sync → store; CLI | Implemented |
 | [storage-schema.md](storage-schema.md) | Tables, keys and invariants | Implemented |
-| [agent-layer.md](agent-layer.md) | Analytics → agents → plans | Decided in part (ADR 0013, M6f), not built |
+| [agent-layer.md](agent-layer.md) | Analytics → agents → plans | Read layer built (M6f); the rest decided in part |

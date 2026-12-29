@@ -120,7 +120,7 @@ Choices made where ADR 0013 left room; they change no milestone or table.
 - **Decoupling is not gated on steadiness.** No published rule says what "steady" is, so the code
   computes it for every session of at least 60 min moving time with an efficiency factor (first
   600 moving seconds excluded, the rest halved by moving seconds). Consumers must read it only for
-  steady aerobic sessions, for example by the 3-zone split; M6f decides how (OPEN_QUESTIONS 41).
+  steady aerobic sessions; M6f's agent view does so (ADR 0013, *Owner's decisions on M6f*).
 - **Resting HR and backward fill live in the resolver** (`ThresholdTimeline`), so
   `thresholds list --at` shows what the metrics use, including `backfilled` and a
   `daily_summary` source. The fill also applies to resting HR from threshold rows; the daily
@@ -132,7 +132,8 @@ Choices made where ADR 0013 left room; they change no milestone or table.
   hash, parse status, parser version), the resolved thresholds with their source, sport, date and
   fill flag, the zone floors, the coefficient and `algo_version`. A reader with every other input
   could tell which coefficient was used, but the same reader has HR load and HR samples, which
-  tell the same; neither reaches agents.
+  tell the same. *Corrected in M6f:* HR load, average HR and the thresholds do reach agents, so
+  they could infer it too; the owner accepted that (ADR 0013, *Owner's decisions on M6f*).
 - **Cap and order**: `ANALYTICS_MAX_ACTIVITIES` (default 200, at least 1) rows per run, newest
   activities first, in transactions of 25; `analyze --full` has no cap. Counts: `metrics_computed`,
   `metrics_current`, `metrics_pending`, `metrics_no_samples`, `metrics_backfilled`,
@@ -359,3 +360,55 @@ What later work must know:
   series flag more often. Agents should look for flags that last, not single days.
 - **The flags are not training limits.** A phase 3 rule built on them needs a documented source,
   and ±0.5 SD itself rests on a secondary source until OPEN_QUESTIONS 31 is closed.
+
+## M6f as built (2026-12-29)
+
+The agent read layer: schema `agent` with seven views (migration 0011), the role
+`garminagent_agent` (`garminagent.storage.agent_role`), typed queries
+(`garminagent.analytics.queries`), `analyze --check` (`analytics/check.py`) and `report`
+(`analytics/report.py`). The owner's decisions (decoupling, the coefficient, `report`, the
+tolerances) are in ADR 0013, *Owner's decisions on M6f*. Choices made where the ADR left room:
+
+- **The agent views read base tables, not the rollup views.** `daily_load_weekly` and the best
+  effort views are `security_invoker`, and such a view still checks the calling role when it is
+  read through another view, so the agent role would be refused. The weekly rollup is therefore
+  written twice; a test compares every column for three groups. The views have `security_barrier`.
+- **`db-upgrade` grants the agent role on every run**, not only in migration 0011. A database older
+  than the role ran 0011 without it; creating the role and running `db-upgrade` again is enough.
+- **`db-bootstrap` gives the schema owner CREATE on the database**, or `CREATE SCHEMA agent` would
+  fail on RDS, where the owner isn't a superuser. It now requires `AGENT_DATABASE_URL` too, so a
+  missing agent secret fails loudly instead of leaving the role out.
+- **`DB_AGENT_ROLE` is a setting**, like `DB_APP_ROLE`, with its default from `agent_role.py`: roles
+  are shared by a whole server, so tests need a name of their own.
+- **One athlete:** the views have no `athlete_id`, so they show the first athlete only, as the
+  commands do. Two athletes would otherwise be mixed without a trace.
+- **Session numbers count every activity of the day**, also those without metrics yet, which aren't
+  listed. The number doesn't change when metrics arrive.
+- **Best efforts are one row per session and span**, not the curve and PB views: the query takes
+  explicit dates, so the reader's time zone doesn't decide what "the last 90 days" covers, and one
+  view serves both ranges and all-time bests. All time isn't capped: it returns one row per span.
+- **`current_threshold` repeats the resolver in SQL**, for today only, because the agent role can't
+  read the tables the Python resolver needs. A test compares the two on 40 random timelines and
+  checks that every source, the daily resting HR and the backward fill came up.
+- **Garmin's sport key, event type and elevation are left out** of `session`: docs/plan.md doesn't
+  list them, and the sport group is enough.
+- **Time in HR zones is NULL in the agent view under 50 % HR coverage** (phase 2 review, L5). M6b
+  stores zone seconds for any HR at all; the view applies the rule every load already follows, so
+  a few minutes of HR never read as a session's distribution.
+- **HR zone shares in `--check` leave out time below zone 1**, which Garmin doesn't report.
+
+What later work must know:
+
+- **A `session_ref` can move:** an earlier session that syncs late renumbers its day. Phase 3 plans
+  that point at a session should store its date and sport as well.
+- **`QueryResult.fields` is ready for the tool call log**, which phase 3 still has to build
+  (OPEN_QUESTIONS 15). Nothing logs a query today.
+- **A new column in an agent view is a data-handling decision:** the allowlist in
+  `tests/storage/test_agent_views.py` fails until it is added by hand.
+- **`BAND_SD`, the threshold precedence and the weekly rollup are repeated in SQL.** Changing one in
+  Python needs a migration that replaces the view.
+- **B3c must provide `AGENT_DATABASE_URL`** to the `db-bootstrap` task.
+- **HR load has no outside check.** `analyze --check` can't cover it (ADR 0013), so fitness and
+  fatigue rest on the hand-computed tests.
+- **Real-data check: not run yet.** The owner runs `analyze --check` and `report` after the merge
+  (docs/operations.md); only the check's counts come back.

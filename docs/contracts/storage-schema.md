@@ -1,6 +1,6 @@
 # Storage schema contract
 
-Implemented, migrations 0001–0008. **`src/garminagent/storage/models.py` is authoritative** for
+Implemented, migrations 0001–0011. **`src/garminagent/storage/models.py` is authoritative** for
 columns and types; this file says what they mean and who may rely on what. Reasoning: ADR 0003.
 
 ## Layers and who may read them
@@ -10,7 +10,7 @@ columns and types; this file says what they mean and who may rely on what. Reaso
 | Raw | `raw_payload`, `activity_file`, blobs | `normalize`, `fit` and `renormalize` only, plus `purge-data` | Sync |
 | Operational | `athlete`, `sync_cursor`, `sync_run` | Sync, `status` | Sync, runner |
 | Normalized | `activity`, `daily_summary`, `activity_sample`, `activity_lap`, `sleep_summary`, `hrv_summary`, `weight_daily`, `athlete_zones` | Analytics | Sync, FIT parser, `renormalize` |
-| Derived | `athlete_threshold` (M6a), `activity_metrics` (M6b), `daily_load` and the view `daily_load_weekly` (M6c), `activity_best_effort` and the views `best_effort_curve` and `best_effort_pb` (M6d), `daily_recovery` (M6e) | Analytics; agent layer through views (M6f) | Analytics; `manual` thresholds by `garminagent thresholds` |
+| Derived | `athlete_threshold` (M6a), `activity_metrics` (M6b), `daily_load` and the view `daily_load_weekly` (M6c), `activity_best_effort` and the views `best_effort_curve` and `best_effort_pb` (M6d), `daily_recovery` (M6e) | Analytics; agent layer through the views in schema `agent` (M6f) | Analytics; `manual` thresholds by `garminagent thresholds` |
 
 **Agents read none of these directly** ([agent layer](agent-layer.md)).
 
@@ -36,13 +36,15 @@ columns and types; this file says what they mean and who may rely on what. Reaso
    them first (0008). Rollup views in `public` (`daily_load_weekly`, `best_effort_curve`,
    `best_effort_pb`) are `security_invoker`, so
    they never show more than the reader's own grants on the tables beneath; they are for roles
-   that already read those tables. The `agent` schema's views and their privileges are M6f's to
-   decide (the agent role reads no `public` table, [agent layer](agent-layer.md)).
+   that already read those tables. The views in schema `agent` (0011) are the opposite on
+   purpose: they run as their owner, because the agent role may read no `public` table
+   ([agent layer](agent-layer.md)). They must read base tables, never a `security_invoker` view,
+   which would still check the agent role.
    Roles come from `docker/postgres/init` locally and from `db-bootstrap` on RDS, where the owner is
-   not a superuser: it holds CONNECT and `USAGE, CREATE ON SCHEMA public WITH GRANT OPTION`, nothing
-   more. Migrations must work with exactly that (no extensions, no `ALTER` of objects the owner
+   not a superuser: it holds CONNECT, `USAGE, CREATE ON SCHEMA public WITH GRANT OPTION` and
+   `CREATE` on the database (for schema `agent`), nothing more. Migrations must work with exactly that (no extensions, no `ALTER` of objects the owner
    didn't create); `tests/storage/test_bootstrap.py` runs them all that way.
-8. **Migrations are linear, numbered and run as the owner.** Next: 0010. Only track A adds them.
+8. **Migrations are linear, numbered and run as the owner.** Next: 0012. Only track A adds them.
 
 ## Tables
 
@@ -68,6 +70,7 @@ columns and types; this file says what they mean and who may rely on what. Reaso
 | `best_effort_curve` (view) | — | Per group, kind and span, the best value with its `activity_id` and `activity_date`, for all time (`period_days` NULL) and the last 365, 90 and 42 days. Ties to the earlier date |
 | `best_effort_pb` (view) | — | Per group, kind and span, the all-time best with its activity and date, and the best set on an earlier day (`previous_seconds`, `previous_power_w`, `previous_activity_id`, `previous_activity_date`; NULL for a first effort) |
 | `daily_recovery` | `(athlete_id, calendar_date)` | One row per day (M6e), from the first to the last day with an HRV or resting HR value. Per measure: days present in the recent 7-day window (`hrv_days`, `rhr_days`), the recent mean (HRV as mean of ln ms, resting HR in bpm; NULL under 4 days), the baseline's day count (days with a value in the 60 days before that week), mean and SD over those days (NULL under 30), and `hrv_trend` / `rhr_trend` (`below`, `within`, `above` against mean ±0.5 SD; NULL unless both mean and baseline exist, enforced by CHECK). `algo_version`. Trends, not diagnoses. Written by `analyze` only |
+| `agent.*` (views) | — | What agents may read (M6f): see [agent layer](agent-layer.md). `agent.current_threshold` repeats the resolver's precedence in SQL, for today; a test holds the two together, so change both |
 | `weight_daily` | `(athlete_id, calendar_date)` | Latest weigh-in in kg (Garmin sends grams despite the spec; converted, confirmed on real data 2026-11-03), BMI, body fat, entries. Sensitive: opt-in before reaching a model |
 
 ## Semantics consumers get wrong
