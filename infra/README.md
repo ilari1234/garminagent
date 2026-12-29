@@ -70,7 +70,7 @@ From the repo root, with Docker (Git Bash on Windows needs `MSYS_NO_PATHCONV=1`)
 digests are the ones in `infra.yml`.
 
 ```bash
-TF=hashicorp/terraform:1.17.1@sha256:a5d5a5a892c98f60fcbfa81eac2a40fc19e7b3fa7719bccae10ff6111d22524a
+TF=hashicorp/terraform:1.17.3@sha256:6d6999dfef9c3b8c2e2b34bd13cd8c5f856b17565933d505c62add4893891a0f
 docker run --rm -e CHECKPOINT_DISABLE=1 -v "$PWD/infra:/infra" -w /infra "$TF" fmt -recursive
 docker run --rm -e CHECKPOINT_DISABLE=1 -v "$PWD/infra:/infra" -w /infra/org "$TF" init -backend=false -lockfile=readonly
 docker run --rm -e CHECKPOINT_DISABLE=1 -v "$PWD/infra:/infra" -w /infra/org "$TF" test

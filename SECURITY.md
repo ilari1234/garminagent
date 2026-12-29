@@ -273,6 +273,20 @@ Releases newer than the 7-day cooldown, taken deliberately. Add a row for every 
 | 2026-11-17 | uv (CLI, image, `uv_build`) | 0.13.8 (released 2026-11-12) | Owner decision: uv releases about weekly, so a 7-day cooldown keeps it permanently a release behind. 0.13.8 also restricts Unix plaintext credential files to owner-only permissions and updates the managed CPython 3.15 builds (pip 26.3, zlib 1.4, Expat 2.10.0). |
 | 2026-12-28 | `python:3.15-slim` base image | digest `0f67aa50…`, pushed 2026-12-23 (Debian 13.8, Python 3.15.3) | Nine fixable HIGH findings in the previous digest failed the Trivy gate: CVE-2026-136270 (glibc), CVE-2026-107494 and CVE-2026-124709 (OpenSSL), CVE-2026-124851 (zstd). This digest has the fixed packages. |
 
+### HashiCorp CI breach (HCSEC-2026-64)
+
+Checked 2026-12-29 against [HashiCorp's bulletin](https://discuss.hashicorp.com/t/78844) (updated
+2026-12-17) and [Aikido's analysis](https://www.aikido.dev/blog/stolen-hashicorp-release-keys-users-at-risk).
+On 2026-12-05 attackers stole credentials from HashiCorp's CI, reportedly including release
+credentials. HashiCorp found no evidence that signing keys were taken or releases tampered with.
+
+- **HCP Terraform:** not used. State is configured for our own S3 bucket.
+- **Our pins predate the attack:** Terraform 1.17.1 (2026-10-28) and 1.17.3 (2026-12-02), AWS provider
+  6.73.0 (2026-11-11) and 6.75.0 (2026-12-03). The provider hashes match the published checksums.
+- **Next Terraform or AWS provider release:** before taking the first one published after
+  2026-12-05, reread the bulletin and check for a matching tag and changelog. A valid signature
+  isn't enough on its own.
+
 ### RDS CA bundle
 
 `docker/certs/rds-global-bundle.pem` is AWS's global RDS trust store, copied into the image at

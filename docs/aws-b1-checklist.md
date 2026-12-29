@@ -16,7 +16,7 @@ Identity Center and the external access analyzer (free).
 
 ## 0. Before you start
 
-- [ ] AWS CLI v2, Terraform 1.17.x (CI runs 1.17.1), Python 3 for `plan_summary.py`, `gh`.
+- [ ] AWS CLI v2, Terraform 1.17.x (CI runs 1.17.3), Python 3 for `plan_summary.py`, `gh`.
 - [ ] Three globally unique S3 bucket names: org state, organization trail, member state. No
       personal data in them.
 - [ ] An email address for the member account's root user that no AWS account uses yet
