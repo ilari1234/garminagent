@@ -22,7 +22,7 @@ concurrency:
 # images (they aren't in a Dockerfile or compose file): bump them with the monthly routine in
 # SECURITY.md, taking releases at least 7 days old.
 env:
-  TERRAFORM_IMAGE: hashicorp/terraform:1.17.1@sha256:a5d5a5a892c98f60fcbfa81eac2a40fc19e7b3fa7719bccae10ff6111d22524a
+  TERRAFORM_IMAGE: hashicorp/terraform:1.17.3@sha256:6d6999dfef9c3b8c2e2b34bd13cd8c5f856b17565933d505c62add4893891a0f
 
 jobs:
   terraform:
@@ -65,7 +65,7 @@ jobs:
     name: infra-tflint
     runs-on: ubuntu-latest
     env:
-      TFLINT_IMAGE: ghcr.io/terraform-linters/tflint:v0.65.0@sha256:2788f4d4fc663c0e953b011b01bf443fe5bfce7587ee916e588e6057b85d6359
+      TFLINT_IMAGE: ghcr.io/terraform-linters/tflint:v0.66.0@sha256:65b9944a9274c4989492c1d79998c2801664bf8a55fddb4bd3a9e6d73a006ddc
       # The AWS ruleset is installed by hash rather than by `tflint --init` (which pins no
       # hash and needs a GitHub token). The hash is the release's checksums.txt entry, after
       # `gh attestation verify` showed checksums.txt was signed by
@@ -98,10 +98,9 @@ jobs:
     name: infra-trivy
     runs-on: ubuntu-latest
     env:
-      TRIVY_IMAGE: aquasec/trivy:0.76.1@sha256:790fd66d1697395d8693d1acaa1ea702406a20f109b6fc7bac8db623eca6c06c
-      TRIVY_SIGNER: https://github.com/aquasecurity/trivy/.github/workflows/reusable-release.yaml@refs/tags/v0.76.1
-      # v3.1.4 despite the 7-day cooldown: see ci.yml and SECURITY.md's cooldown exceptions.
-      COSIGN_IMAGE: ghcr.io/sigstore/cosign/cosign:v3.1.4@sha256:0f06154836d2de34f887a5c273506d52ca43edaa1d9e53e6510fa78a48f69c2d
+      TRIVY_IMAGE: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+      TRIVY_SIGNER: https://github.com/aquasecurity/trivy/.github/workflows/reusable-release.yaml@refs/tags/v0.77.0
+      COSIGN_IMAGE: ghcr.io/sigstore/cosign/cosign:v3.1.7@sha256:14c59b6bf8c81a92558aef3628978860e0ca4997797cff8d1bb363d61266134d
       # --skip-check-update uses the checks embedded in the pinned binary instead of
       # downloading the latest bundle; Trivy logs "Falling back to embedded checks" as an
       # error, which is expected. --raw-config-scanners feeds infra/policy's custom checks.
